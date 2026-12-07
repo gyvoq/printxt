@@ -68,8 +68,8 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
   </label>
 
   <div class="row">
-    <button class="b p big" id="go" disabled>Extrair texto</button>
-    <button class="b" id="clear" disabled>Limpar</button>
+    <button type="button" class="b p big" id="go" disabled>Extrair texto</button>
+    <button type="button" class="b" id="clear" disabled>Limpar</button>
   </div>
   <div id="bar"><i></i></div>
   <div id="status" role="status"></div>
@@ -77,8 +77,8 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
   <div id="out">
     <textarea id="txt" spellcheck="false"></textarea>
     <div class="row">
-      <button class="b p" id="copy">Copiar</button>
-      <button class="b" id="dl">Baixar .txt</button>
+      <button type="button" class="b p" id="copy">Copiar</button>
+      <button type="button" class="b" id="dl">Baixar .txt</button>
     </div>
   </div>
 </main>
@@ -87,11 +87,16 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
 <script>
 (function(){
   var files=[];
+  var busy=false,job=0,curWorker=null;
   var $=function(i){return document.getElementById(i)};
   var drop=$('drop'),fileIn=$('file'),thumbs=$('thumbs'),go=$('go'),clr=$('clear'),st=$('status'),out=$('out'),txt=$('txt'),bar=$('bar'),lang=$('lang');
 
   function setStatus(m,e){st.textContent=m||'';st.className=e?'err':''}
-  function sync(){go.disabled=!files.length;clr.disabled=!files.length}
+  // Limpar fica ativo sempre que houver algo para limpar OU uma leitura em andamento
+  function sync(){
+    go.disabled=busy||!files.length;
+    clr.disabled=!(files.length||busy||txt.value||out.style.display==='block');
+  }
   function progress(p){bar.style.display=p==null?'none':'block';if(p!=null)bar.firstChild.style.width=Math.round(p*100)+'%'}
 
   function render(){
@@ -99,7 +104,7 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
     files.forEach(function(f,i){
       var d=document.createElement('div');d.className='th';
       var im=document.createElement('img');im.src=f.url;im.alt='Imagem '+(i+1);
-      var x=document.createElement('button');x.textContent='\u00d7';x.setAttribute('aria-label','Remover');
+      var x=document.createElement('button');x.type='button';x.textContent='\u00d7';x.setAttribute('aria-label','Remover');
       x.onclick=function(){URL.revokeObjectURL(f.url);files.splice(i,1);render()};
       d.appendChild(im);d.appendChild(x);thumbs.appendChild(d);
     });
@@ -116,7 +121,12 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
   }
   drop.onclick=function(){fileIn.click()};
   drop.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();fileIn.click()}};
-  fileIn.onchange=function(){setStatus('');add(fileIn.files);fileIn.value=''};
+  fileIn.onchange=function(){
+    setStatus('');
+    var list=Array.prototype.slice.call(fileIn.files||[]);
+    add(list);
+    fileIn.value='';
+  };
   ['dragenter','dragover'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.add('over')})});
   ['dragleave','drop'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove('over')})});
   drop.addEventListener('drop',function(e){setStatus('');add(e.dataTransfer.files)});
@@ -125,7 +135,26 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
     for(var i=0;i<it.length;i++){if(it[i].kind==='file'){var f=it[i].getAsFile();if(f)got.push(f)}}
     if(got.length){setStatus('');add(got)}
   });
-  clr.onclick=function(){files.forEach(function(f){URL.revokeObjectURL(f.url)});files=[];render();out.style.display='none';txt.value='';setStatus('');progress(null)};
+
+  function killWorker(){
+    var w=curWorker;curWorker=null;
+    if(w){try{var p=w.terminate();if(p&&p.catch)p.catch(function(){})}catch(_){}}
+  }
+
+  function doClear(){
+    job++;            // invalida qualquer leitura em andamento
+    busy=false;
+    killWorker();     // cancela o OCR se estiver rodando
+    files.forEach(function(f){URL.revokeObjectURL(f.url)});
+    files=[];
+    thumbs.textContent='';
+    out.style.display='none';
+    txt.value='';
+    progress(null);
+    setStatus('');
+    render();
+  }
+  clr.addEventListener('click',doClear);
 
   function prep(blob){
     return new Promise(function(res,rej){
@@ -158,22 +187,31 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
 
   go.onclick=async function(){
     if(typeof Tesseract==='undefined'){setStatus('Não carreguei o leitor de texto. Confira a internet e recarregue a página.',true);return}
-    go.disabled=true;clr.disabled=true;out.style.display='none';txt.value='';
-    var worker=null,total=files.length,results=[];
+    var my=++job;
+    busy=true;
+    out.style.display='none';txt.value='';
+    sync();
+    var worker=null,total=files.length,results=[],snapshot=files.slice();
     try{
       setStatus('Preparando o leitor (na primeira vez demora um pouco)…');progress(0);
       var cur=0;
       worker=await Tesseract.createWorker(lang.value,1,{
         logger:function(m){
+          if(my!==job)return;
           if(m.status==='recognizing text'){
             progress((cur+m.progress)/total);
             setStatus('Lendo imagem '+(cur+1)+' de '+total+'…');
           }
         }
       });
+      if(my!==job){try{await worker.terminate()}catch(_){}return}
+      curWorker=worker;
       for(cur=0;cur<total;cur++){
-        var canvas=await prep(files[cur].blob);
+        if(my!==job)return;
+        var canvas=await prep(snapshot[cur].blob);
+        if(my!==job)return;
         var r=await worker.recognize(canvas);
+        if(my!==job)return;
         results.push((r.data.text||'').trim());
       }
       var final=results.filter(Boolean).join('\n\n');
@@ -182,11 +220,17 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
       try{out.scrollIntoView({behavior:'smooth',block:'nearest'})}catch(_){}
       progress(1);setStatus('Pronto!');
     }catch(e){
+      if(my!==job)return; // foi cancelado pelo Limpar: não mostra erro
       progress(null);
       setStatus((e&&e.message)||'Deu erro ao ler o print. Tente de novo.',true);
+    }finally{
+      if(my===job){
+        busy=false;
+        if(curWorker===worker)curWorker=null;
+        if(worker){try{await worker.terminate()}catch(_){}}
+        sync();
+      }
     }
-    if(worker){try{await worker.terminate()}catch(_){}}
-    sync();
   };
 
   $('copy').onclick=async function(){
