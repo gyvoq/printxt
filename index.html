@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Printxt</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7f5;--card:#fff;--ink:#14231a;--mut:#667a6e;--line:#dbe4de;--g:#16a34a;--g2:#128a3e;--gl:#e8f6ee;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:26px max(16px,env(safe-area-inset-right,0px)) 56px max(16px,env(safe-area-inset-left,0px))}
+h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}
+h1 b{color:var(--g)}
+.sub{margin:0 0 20px;color:var(--mut)}
+#drop{border:2px dashed #b9cfc1;background:var(--card);border-radius:16px;padding:36px 16px;text-align:center;cursor:pointer}
+#drop.over,#drop:focus-visible{border-color:var(--g);background:var(--gl);outline:none}
+#drop .ic{font-size:30px;line-height:1;color:var(--g)}
+#drop strong{display:block;margin-top:6px}
+#drop span{display:block;color:var(--mut);font-size:14px}
+.tc{display:none!important}
+@media (hover:none) and (pointer:coarse){.pc{display:none!important}.tc{display:block!important}#drop{padding:44px 16px}}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px;margin-top:14px}
+.th{position:relative;width:100%;aspect-ratio:1/1;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th button{position:absolute;top:3px;right:3px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:16px;line-height:1;cursor:pointer}
+.opt{display:flex;align-items:center;gap:10px;margin-top:16px;color:var(--mut);font-size:14px}
+select{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.b{font:inherit;font-weight:600;min-height:48px;touch-action:manipulation;padding:12px 20px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.b.p{background:var(--g);border-color:var(--g);color:#fff}
+.b.p:hover:not(:disabled){background:var(--g2)}
+.b.big{flex:1;font-size:17px;padding:14px}
+.b:disabled{opacity:.45;cursor:not-allowed}
+#bar{display:none;height:6px;background:var(--line);border-radius:3px;margin-top:14px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--g);transition:width .2s}
+#status{margin-top:10px;color:var(--mut);font-size:14px;min-height:21px}
+#status.err{color:#c0392b}
+#out{display:none;margin-top:18px}
+textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
+@media (max-width:520px){main{padding-top:18px}h1{font-size:24px}.row .b{flex:1 1 auto}.row .b.big{flex-basis:100%}}
+@media (min-width:900px){main{padding-top:48px}h1{font-size:32px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Print<b>xt</b></h1>
+  <p class="sub">Envie um print e copie o texto que está nele.</p>
+
+  <div id="drop" tabindex="0" role="button" aria-label="Escolher imagem">
+    <div class="ic">＋</div>
+    <strong>Escolher o print</strong>
+    <span class="pc">clique, arraste aqui ou cole com Ctrl+V</span>
+    <span class="tc">toque para abrir a galeria ou a câmera</span>
+  </div>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+  <div id="thumbs"></div>
+
+  <label class="opt">Idioma do texto
+    <select id="lang">
+      <option value="por+eng">Português + Inglês</option>
+      <option value="eng">Inglês</option>
+      <option value="spa+eng">Espanhol + Inglês</option>
+    </select>
+  </label>
+
+  <div class="row">
+    <button class="b p big" id="go" disabled>Extrair texto</button>
+    <button class="b" id="clear" disabled>Limpar</button>
+  </div>
+  <div id="bar"><i></i></div>
+  <div id="status" role="status"></div>
+
+  <div id="out">
+    <textarea id="txt" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="b p" id="copy">Copiar</button>
+      <button class="b" id="dl">Baixar .txt</button>
+    </div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+(function(){
+  var files=[];
+  var $=function(i){return document.getElementById(i)};
+  var drop=$('drop'),fileIn=$('file'),thumbs=$('thumbs'),go=$('go'),clr=$('clear'),st=$('status'),out=$('out'),txt=$('txt'),bar=$('bar'),lang=$('lang');
+
+  function setStatus(m,e){st.textContent=m||'';st.className=e?'err':''}
+  function sync(){go.disabled=!files.length;clr.disabled=!files.length}
+  function progress(p){bar.style.display=p==null?'none':'block';if(p!=null)bar.firstChild.style.width=Math.round(p*100)+'%'}
+
+  function render(){
+    thumbs.textContent='';
+    files.forEach(function(f,i){
+      var d=document.createElement('div');d.className='th';
+      var im=document.createElement('img');im.src=f.url;im.alt='Imagem '+(i+1);
+      var x=document.createElement('button');x.textContent='\u00d7';x.setAttribute('aria-label','Remover');
+      x.onclick=function(){URL.revokeObjectURL(f.url);files.splice(i,1);render()};
+      d.appendChild(im);d.appendChild(x);thumbs.appendChild(d);
+    });
+    sync();
+  }
+  function add(list){
+    Array.prototype.forEach.call(list,function(b){
+      if(b&&b.type&&b.type.indexOf('image/')===0){
+        if(files.length>=10){setStatus('Máximo de 10 imagens por vez.',true);return}
+        files.push({blob:b,url:URL.createObjectURL(b)});
+      }
+    });
+    render();
+  }
+  drop.onclick=function(){fileIn.click()};
+  drop.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();fileIn.click()}};
+  fileIn.onchange=function(){setStatus('');add(fileIn.files);fileIn.value=''};
+  ['dragenter','dragover'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.add('over')})});
+  ['dragleave','drop'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove('over')})});
+  drop.addEventListener('drop',function(e){setStatus('');add(e.dataTransfer.files)});
+  document.addEventListener('paste',function(e){
+    var it=(e.clipboardData&&e.clipboardData.items)||[],got=[];
+    for(var i=0;i<it.length;i++){if(it[i].kind==='file'){var f=it[i].getAsFile();if(f)got.push(f)}}
+    if(got.length){setStatus('');add(got)}
+  });
+  clr.onclick=function(){files.forEach(function(f){URL.revokeObjectURL(f.url)});files=[];render();out.style.display='none';txt.value='';setStatus('');progress(null)};
+
+  function prep(blob){
+    return new Promise(function(res,rej){
+      var u=URL.createObjectURL(blob),im=new Image();
+      im.onload=function(){
+        URL.revokeObjectURL(u);
+        var w=im.naturalWidth,h=im.naturalHeight,big=Math.max(w,h),s=1;
+        if(w<1400)s=Math.min(2.5,1400/w);
+        if(big*s>3200)s=3200/big;
+        var c=document.createElement('canvas');
+        c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
+        var x=c.getContext('2d',{willReadFrequently:true});
+        x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+        x.drawImage(im,0,0,c.width,c.height);
+        var d=x.getImageData(0,0,c.width,c.height),p=d.data,sum=0,n=0,i;
+        for(i=0;i<p.length;i+=16){sum+=p[i]*.299+p[i+1]*.587+p[i+2]*.114;n++}
+        var dark=(sum/n)<110;
+        for(i=0;i<p.length;i+=4){
+          var g=p[i]*.299+p[i+1]*.587+p[i+2]*.114;
+          if(dark)g=255-g;
+          p[i]=p[i+1]=p[i+2]=g;
+        }
+        x.putImageData(d,0,0);
+        res(c);
+      };
+      im.onerror=function(){URL.revokeObjectURL(u);rej(new Error('Não consegui abrir essa imagem. Tente PNG ou JPG.'))};
+      im.src=u;
+    });
+  }
+
+  go.onclick=async function(){
+    if(typeof Tesseract==='undefined'){setStatus('Não carreguei o leitor de texto. Confira a internet e recarregue a página.',true);return}
+    go.disabled=true;clr.disabled=true;out.style.display='none';txt.value='';
+    var worker=null,total=files.length,results=[];
+    try{
+      setStatus('Preparando o leitor (na primeira vez demora um pouco)…');progress(0);
+      var cur=0;
+      worker=await Tesseract.createWorker(lang.value,1,{
+        logger:function(m){
+          if(m.status==='recognizing text'){
+            progress((cur+m.progress)/total);
+            setStatus('Lendo imagem '+(cur+1)+' de '+total+'…');
+          }
+        }
+      });
+      for(cur=0;cur<total;cur++){
+        var canvas=await prep(files[cur].blob);
+        var r=await worker.recognize(canvas);
+        results.push((r.data.text||'').trim());
+      }
+      var final=results.filter(Boolean).join('\n\n');
+      out.style.display='block';
+      txt.value=final||'[Nenhum texto encontrado]';
+      try{out.scrollIntoView({behavior:'smooth',block:'nearest'})}catch(_){}
+      progress(1);setStatus('Pronto!');
+    }catch(e){
+      progress(null);
+      setStatus((e&&e.message)||'Deu erro ao ler o print. Tente de novo.',true);
+    }
+    if(worker){try{await worker.terminate()}catch(_){}}
+    sync();
+  };
+
+  $('copy').onclick=async function(){
+    try{await navigator.clipboard.writeText(txt.value);setStatus('Texto copiado!')}
+    catch(e){txt.focus();txt.select();try{txt.setSelectionRange(0,txt.value.length)}catch(_){}setStatus('Texto selecionado. Toque e segure para copiar.')}
+  };
+  $('dl').onclick=function(){
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([txt.value],{type:'text/plain;charset=utf-8'}));
+    a.download='texto.txt';
+    document.body.appendChild(a);a.click();a.remove();
+  };
+})();
+</script>
+</body>
+</html>
