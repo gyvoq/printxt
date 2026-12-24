@@ -34,6 +34,10 @@ select{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radiu
 .b.p:hover:not(:disabled){background:var(--g2)}
 .b.big{flex:1;font-size:17px;padding:14px}
 .b:disabled{opacity:.45;cursor:not-allowed}
+.b:active:not(:disabled){transform:scale(.97)}
+.b.loading,.b.loading:disabled{position:relative;color:transparent;opacity:1;cursor:wait}
+.b.loading::after{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:giro .7s linear infinite}
+@keyframes giro{to{transform:rotate(360deg)}}
 #bar{display:none;height:6px;background:var(--line);border-radius:3px;margin-top:14px;overflow:hidden}
 #bar i{display:block;height:100%;width:0;background:var(--g);transition:width .2s}
 #status{margin-top:10px;color:var(--mut);font-size:14px;min-height:21px}
@@ -95,6 +99,8 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
   // Limpar fica ativo sempre que houver algo para limpar OU uma leitura em andamento
   function sync(){
     go.disabled=busy||!files.length;
+    go.classList.toggle('loading',busy);
+    go.setAttribute('aria-busy',busy);
     clr.disabled=!(files.length||busy||txt.value||out.style.display==='block');
   }
   function progress(p){bar.style.display=p==null?'none':'block';if(p!=null)bar.firstChild.style.width=Math.round(p*100)+'%'}
