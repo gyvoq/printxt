@@ -9,6 +9,7 @@
 :root{color-scheme:light;--bg:#f4f7f5;--card:#fff;--ink:#14231a;--mut:#667a6e;--line:#dbe4de;--g:#16a34a;--g2:#128a3e;--gl:#e8f6ee;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:26px max(16px,env(safe-area-inset-right,0px)) 56px max(16px,env(safe-area-inset-left,0px))}
@@ -23,9 +24,9 @@ h1 b{color:var(--g)}
 .tc{display:none!important}
 @media (hover:none) and (pointer:coarse){.pc{display:none!important}.tc{display:block!important}#drop{padding:44px 16px}}
 #thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px;margin-top:14px}
-.th{position:relative;width:100%;aspect-ratio:1/1;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.th{position:relative;aspect-ratio:1/1;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
 .th img{width:100%;height:100%;object-fit:cover;display:block}
-.th button{position:absolute;top:3px;right:3px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:16px;line-height:1;cursor:pointer}
+.th button{position:absolute;top:3px;right:3px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:16px;cursor:pointer}
 .opt{display:flex;align-items:center;gap:10px;margin-top:16px;color:var(--mut);font-size:14px}
 select{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
@@ -34,19 +35,14 @@ select{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radiu
 .b.p:hover:not(:disabled){background:var(--g2)}
 .b.big{flex:1;font-size:17px;padding:14px}
 .b:disabled{opacity:.45;cursor:not-allowed}
-.b:active:not(:disabled){transform:scale(.97)}
-.b.loading,.b.loading:disabled{position:relative;color:transparent;opacity:1;cursor:wait}
-.b.loading::after{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:giro .7s linear infinite}
-@keyframes giro{to{transform:rotate(360deg)}}
 #bar{display:none;height:6px;background:var(--line);border-radius:3px;margin-top:14px;overflow:hidden}
 #bar i{display:block;height:100%;width:0;background:var(--g);transition:width .2s}
 #status{margin-top:10px;color:var(--mut);font-size:14px;min-height:21px}
 #status.err{color:#c0392b}
 #out{display:none;margin-top:18px}
 textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
+#copy{min-width:110px}
 @media (max-width:520px){main{padding-top:18px}h1{font-size:24px}.row .b{flex:1 1 auto}.row .b.big{flex-basis:100%}}
-@media (min-width:900px){main{padding-top:48px}h1{font-size:32px}}
 </style>
 </head>
 <body>
@@ -65,6 +61,7 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
 
   <label class="opt">Idioma do texto
     <select id="lang">
+      <option value="por">Português (mais rápido)</option>
       <option value="por+eng">Português + Inglês</option>
       <option value="eng">Inglês</option>
       <option value="spa+eng">Espanhol + Inglês</option>
@@ -90,18 +87,37 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 (function(){
-  var files=[];
-  var busy=false,job=0,curWorker=null;
+  var files=[],busy=false,job=0,engine=null,cur=0,total=1;
   var $=function(i){return document.getElementById(i)};
   var drop=$('drop'),fileIn=$('file'),thumbs=$('thumbs'),go=$('go'),clr=$('clear'),st=$('status'),out=$('out'),txt=$('txt'),bar=$('bar'),lang=$('lang');
 
+  function ler(k){try{return localStorage.getItem(k)}catch(_){return null}}
+  function gravar(k,v){try{localStorage.setItem(k,v)}catch(_){}}
+  function getEngine(){
+    if(typeof Tesseract==='undefined')return Promise.reject(new Error('Não carreguei o leitor de texto. Confira a internet e recarregue a página.'));
+    if(engine&&engine.lang===lang.value)return engine.p;
+    killEngine();
+    var e={lang:lang.value};
+    e.p=Tesseract.createWorker(e.lang,1,{logger:function(m){
+      if(busy&&m.status==='recognizing text')progress((cur+m.progress)/total);
+    }});
+    e.p.catch(function(){if(engine===e)engine=null});
+    engine=e;
+    return e.p;
+  }
+  function killEngine(){
+    var e=engine;engine=null;
+    if(e)e.p.then(function(w){return w.terminate()}).catch(function(){});
+  }
+  lang.value=ler('printxt_lang')||'por';
+  if(!lang.value)lang.value='por';
+  lang.onchange=function(){gravar('printxt_lang',lang.value);if(!busy)getEngine().catch(function(){})};
+
   function setStatus(m,e){st.textContent=m||'';st.className=e?'err':''}
-  // Limpar fica ativo sempre que houver algo para limpar OU uma leitura em andamento
   function sync(){
     go.disabled=busy||!files.length;
-    go.classList.toggle('loading',busy);
-    go.setAttribute('aria-busy',busy);
-    clr.disabled=!(files.length||busy||txt.value||out.style.display==='block');
+    go.textContent=busy?'Lendo…':'Extrair texto';
+    clr.disabled=!(files.length||busy||txt.value);
   }
   function progress(p){bar.style.display=p==null?'none':'block';if(p!=null)bar.firstChild.style.width=Math.round(p*100)+'%'}
 
@@ -117,6 +133,7 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
     sync();
   }
   function add(list){
+    setStatus('');
     Array.prototype.forEach.call(list,function(b){
       if(b&&b.type&&b.type.indexOf('image/')===0){
         if(files.length>=10){setStatus('Máximo de 10 imagens por vez.',true);return}
@@ -127,49 +144,33 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
   }
   drop.onclick=function(){fileIn.click()};
   drop.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();fileIn.click()}};
-  fileIn.onchange=function(){
-    setStatus('');
-    var list=Array.prototype.slice.call(fileIn.files||[]);
-    add(list);
-    fileIn.value='';
-  };
+  fileIn.onchange=function(){add(Array.prototype.slice.call(fileIn.files||[]));fileIn.value=''};
   ['dragenter','dragover'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.add('over')})});
   ['dragleave','drop'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove('over')})});
-  drop.addEventListener('drop',function(e){setStatus('');add(e.dataTransfer.files)});
+  drop.addEventListener('drop',function(e){add(e.dataTransfer.files)});
   document.addEventListener('paste',function(e){
     var it=(e.clipboardData&&e.clipboardData.items)||[],got=[];
     for(var i=0;i<it.length;i++){if(it[i].kind==='file'){var f=it[i].getAsFile();if(f)got.push(f)}}
-    if(got.length){setStatus('');add(got)}
+    if(got.length)add(got);
   });
 
-  function killWorker(){
-    var w=curWorker;curWorker=null;
-    if(w){try{var p=w.terminate();if(p&&p.catch)p.catch(function(){})}catch(_){}}
-  }
-
   function doClear(){
-    job++;            // invalida qualquer leitura em andamento
-    busy=false;
-    killWorker();     // cancela o OCR se estiver rodando
+    job++;
+    if(busy){busy=false;killEngine()}
     files.forEach(function(f){URL.revokeObjectURL(f.url)});
-    files=[];
-    thumbs.textContent='';
-    out.style.display='none';
-    txt.value='';
-    progress(null);
-    setStatus('');
-    render();
+    files=[];out.style.display='none';txt.value='';
+    progress(null);setStatus('');render();
   }
-  clr.addEventListener('click',doClear);
+  clr.onclick=function(){doClear();getEngine().catch(function(){})};
 
   function prep(blob){
     return new Promise(function(res,rej){
       var u=URL.createObjectURL(blob),im=new Image();
       im.onload=function(){
         URL.revokeObjectURL(u);
-        var w=im.naturalWidth,h=im.naturalHeight,big=Math.max(w,h),s=1;
-        if(w<1400)s=Math.min(2.5,1400/w);
-        if(big*s>3200)s=3200/big;
+        var w=im.naturalWidth,h=im.naturalHeight,s=1;
+        if(w<1000)s=Math.min(2,1200/w);
+        if(w*h*s*s>4e6)s=Math.sqrt(4e6/(w*h));
         var c=document.createElement('canvas');
         c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
         var x=c.getContext('2d',{willReadFrequently:true});
@@ -192,56 +193,42 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
   }
 
   go.onclick=async function(){
-    if(typeof Tesseract==='undefined'){setStatus('Não carreguei o leitor de texto. Confira a internet e recarregue a página.',true);return}
-    var my=++job;
-    busy=true;
+    var my=++job,list=files.slice(),results=[];
+    busy=true;cur=0;total=list.length;
     out.style.display='none';txt.value='';
-    sync();
-    var worker=null,total=files.length,results=[],snapshot=files.slice();
+    sync();progress(0);setStatus('Lendo…');
     try{
-      setStatus('Preparando o leitor (na primeira vez demora um pouco)…');progress(0);
-      var cur=0;
-      worker=await Tesseract.createWorker(lang.value,1,{
-        logger:function(m){
-          if(my!==job)return;
-          if(m.status==='recognizing text'){
-            progress((cur+m.progress)/total);
-            setStatus('Lendo imagem '+(cur+1)+' de '+total+'…');
-          }
-        }
-      });
-      if(my!==job){try{await worker.terminate()}catch(_){}return}
-      curWorker=worker;
-      for(cur=0;cur<total;cur++){
+      var worker=await getEngine();
+      for(cur=0;cur<list.length;cur++){
         if(my!==job)return;
-        var canvas=await prep(snapshot[cur].blob);
+        setStatus('Lendo imagem '+(cur+1)+' de '+total+'…');
+        var canvas=await prep(list[cur].blob);
         if(my!==job)return;
         var r=await worker.recognize(canvas);
         if(my!==job)return;
         results.push((r.data.text||'').trim());
       }
-      var final=results.filter(Boolean).join('\n\n');
       out.style.display='block';
-      txt.value=final||'[Nenhum texto encontrado]';
-      try{out.scrollIntoView({behavior:'smooth',block:'nearest'})}catch(_){}
+      txt.value=results.filter(Boolean).join('\n\n')||'[Nenhum texto encontrado]';
+      out.scrollIntoView({behavior:'smooth',block:'nearest'});
       progress(1);setStatus('Pronto!');
     }catch(e){
-      if(my!==job)return; // foi cancelado pelo Limpar: não mostra erro
-      progress(null);
+      if(my!==job)return;
+      killEngine();progress(null);
       setStatus((e&&e.message)||'Deu erro ao ler o print. Tente de novo.',true);
     }finally{
-      if(my===job){
-        busy=false;
-        if(curWorker===worker)curWorker=null;
-        if(worker){try{await worker.terminate()}catch(_){}}
-        sync();
-      }
+      if(my===job){busy=false;sync()}
     }
   };
 
   $('copy').onclick=async function(){
-    try{await navigator.clipboard.writeText(txt.value);setStatus('Texto copiado!')}
-    catch(e){txt.focus();txt.select();try{txt.setSelectionRange(0,txt.value.length)}catch(_){}setStatus('Texto selecionado. Toque e segure para copiar.')}
+    try{
+      await navigator.clipboard.writeText(txt.value);
+      var bt=$('copy');setStatus('');
+      bt.textContent='✓';bt.setAttribute('aria-label','Copiado');
+      clearTimeout(bt.t);bt.t=setTimeout(function(){bt.textContent='Copiar';bt.removeAttribute('aria-label')},2000);
+    }
+    catch(e){txt.focus();txt.select();setStatus('Texto selecionado. Toque e segure para copiar.')}
   };
   $('dl').onclick=function(){
     var a=document.createElement('a');
@@ -249,6 +236,8 @@ textarea:focus{outline:2px solid var(--g);border-color:var(--g)}
     a.download='texto.txt';
     document.body.appendChild(a);a.click();a.remove();
   };
+
+  getEngine().catch(function(){});
 })();
 </script>
 </body>
