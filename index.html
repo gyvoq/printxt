@@ -189,7 +189,6 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
           p[i]=p[i+1]=p[i+2]=g;
         }
         x.putImageData(d,0,0);
-        // Apaga relógio, ícones do topo, fotos de perfil e a barra de digitar
         var W=c.width,H=c.height,celular=chat&&H/W>1.7;
         if(celular){
           x.fillStyle='#fff';
@@ -206,7 +205,6 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
     });
   }
 
-  // Transforma as linhas lidas em {nome, mensagens}
   function conversa(lines,W){
     var nome='',msgs=[],ult=null;
     lines.forEach(function(l){
@@ -224,7 +222,6 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
     return {nome:nome||'Contato',msgs:msgs};
   }
 
-  // Junta prints da mesma conversa sem repetir mensagens
   function chave(s){return s.toLowerCase().replace(/[^a-z0-9à-ú]/g,'')}
   function igual(a,b){
     var x=chave(a.t),y=chave(b.t);
