@@ -28,6 +28,7 @@ h1 b{color:var(--g)}
 .th img{width:100%;height:100%;object-fit:cover;display:block}
 .th button{position:absolute;top:3px;right:3px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:16px;cursor:pointer}
 .opt{display:flex;align-items:center;gap:10px;margin-top:16px;color:var(--mut);font-size:14px}
+.opt input{width:20px;height:20px;accent-color:var(--g);flex:none}
 select{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .b{font:inherit;font-weight:600;min-height:48px;touch-action:manipulation;padding:12px 20px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
@@ -67,6 +68,7 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
       <option value="spa+eng">Espanhol + Inglês</option>
     </select>
   </label>
+  <label class="opt"><input type="checkbox" id="tk" checked>Print de conversa do TikTok (só nome e mensagens)</label>
 
   <div class="row">
     <button type="button" class="b p big" id="go" disabled>Extrair texto</button>
@@ -89,7 +91,7 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
 (function(){
   var files=[],busy=false,job=0,engine=null,cur=0,total=1;
   var $=function(i){return document.getElementById(i)};
-  var drop=$('drop'),fileIn=$('file'),thumbs=$('thumbs'),go=$('go'),clr=$('clear'),st=$('status'),out=$('out'),txt=$('txt'),bar=$('bar'),lang=$('lang');
+  var drop=$('drop'),fileIn=$('file'),thumbs=$('thumbs'),go=$('go'),clr=$('clear'),st=$('status'),out=$('out'),txt=$('txt'),bar=$('bar'),lang=$('lang'),tk=$('tk');
 
   function ler(k){try{return localStorage.getItem(k)}catch(_){return null}}
   function gravar(k,v){try{localStorage.setItem(k,v)}catch(_){}}
@@ -112,6 +114,8 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
   lang.value=ler('printxt_lang')||'por';
   if(!lang.value)lang.value='por';
   lang.onchange=function(){gravar('printxt_lang',lang.value);if(!busy)getEngine().catch(function(){})};
+  tk.checked=ler('printxt_tk')!=='0';
+  tk.onchange=function(){gravar('printxt_tk',tk.checked?'1':'0')};
 
   function setStatus(m,e){st.textContent=m||'';st.className=e?'err':''}
   function sync(){
@@ -163,7 +167,7 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
   }
   clr.onclick=function(){doClear();getEngine().catch(function(){})};
 
-  function prep(blob){
+  function prep(blob,chat){
     return new Promise(function(res,rej){
       var u=URL.createObjectURL(blob),im=new Image();
       im.onload=function(){
@@ -185,15 +189,77 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
           p[i]=p[i+1]=p[i+2]=g;
         }
         x.putImageData(d,0,0);
-        res(c);
+        // Apaga relógio, ícones do topo, fotos de perfil e a barra de digitar
+        var W=c.width,H=c.height,celular=chat&&H/W>1.7;
+        if(celular){
+          x.fillStyle='#fff';
+          x.fillRect(0,0,W,W*.12);
+          x.fillRect(0,W*.12,W*.195,W*.13);
+          x.fillRect(W*.78,W*.12,W*.22,W*.13);
+          x.fillRect(0,W*.25,W*.115,H);
+          x.fillRect(0,H-W*.23,W,W*.23);
+        }
+        res({canvas:c,celular:celular});
       };
       im.onerror=function(){URL.revokeObjectURL(u);rej(new Error('Não consegui abrir essa imagem. Tente PNG ou JPG.'))};
       im.src=u;
     });
   }
 
+  // Transforma as linhas lidas em {nome, mensagens}
+  function conversa(lines,W){
+    var nome='',msgs=[],ult=null;
+    lines.forEach(function(l){
+      var t=(l.text||'').trim(),b=l.bbox;
+      if(!/[a-z0-9à-ú]/i.test(t)||l.confidence<40)return;
+      if(b.y0<W*.25){if(b.y0>W*.12)nome=nome||t;return}
+      var meio=Math.abs((b.x0+b.x1)/2-W/2)<W*.045;
+      if(/^(hoje|ontem|domingo|segunda|terça|quarta|quinta|sexta|sábado|\d{1,2}[\/ ])[^:]{0,12}\d{1,2}:\d{2}$/i.test(t))return;
+      if(/^visto$/i.test(t)||/solicitação de mensagem/i.test(t)||(meio&&/^conversar\.?$/i.test(t)))return;
+      var eu=b.x0>W*.24;
+      if(ult&&ult.eu===eu&&b.y0-ult.y<W*.07)msgs[msgs.length-1].t+=' '+t;
+      else msgs.push({eu:eu,t:t});
+      ult={eu:eu,y:b.y0};
+    });
+    return {nome:nome||'Contato',msgs:msgs};
+  }
+
+  // Junta prints da mesma conversa sem repetir mensagens
+  function chave(s){return s.toLowerCase().replace(/[^a-z0-9à-ú]/g,'')}
+  function igual(a,b){
+    var x=chave(a.t),y=chave(b.t);
+    if(a.eu!==b.eu)return false;
+    if(x===y)return true;
+    var curto=x.length<y.length?x:y,longo=curto===x?y:x;
+    return (curto.length>12&&longo.indexOf(curto)>-1)||(curto.length>2&&longo.length-curto.length<2&&longo.indexOf(curto)===0);
+  }
+  function emenda(a,b){
+    for(var k=Math.min(a.length,b.length);k>0;k--){
+      var ok=true,m=a.slice(0,a.length-k);
+      for(var i=0;i<k;i++){
+        var p=a[a.length-k+i],q=b[i];
+        if(!igual(p,q)){ok=false;break}
+        m.push(p.t.length>=q.t.length?p:q);
+      }
+      if(ok)return {k:k,m:m.concat(b.slice(k))};
+    }
+    return {k:0,m:a.concat(b)};
+  }
+  function montar(chats){
+    var grupos=[];
+    chats.forEach(function(c){
+      var g=grupos.filter(function(x){return chave(x.nome)===chave(c.nome)})[0];
+      if(!g){grupos.push(c);return}
+      var ab=emenda(g.msgs,c.msgs),ba=emenda(c.msgs,g.msgs);
+      g.msgs=ba.k>ab.k?ba.m:ab.m;
+    });
+    return grupos.map(function(g){
+      return '## '+g.nome+'\n'+g.msgs.map(function(m){return (m.eu?'Eu':g.nome)+': '+m.t}).join('\n');
+    }).join('\n\n');
+  }
+
   go.onclick=async function(){
-    var my=++job,list=files.slice(),results=[];
+    var my=++job,list=files.slice(),results=[],chats=[],chat=tk.checked;
     busy=true;cur=0;total=list.length;
     out.style.display='none';txt.value='';
     sync();progress(0);setStatus('Lendo…');
@@ -202,13 +268,15 @@ textarea{width:100%;min-height:min(60vh,320px);resize:vertical;padding:14px;bord
       for(cur=0;cur<list.length;cur++){
         if(my!==job)return;
         setStatus('Lendo imagem '+(cur+1)+' de '+total+'…');
-        var canvas=await prep(list[cur].blob);
+        var img=await prep(list[cur].blob,chat);
         if(my!==job)return;
-        var r=await worker.recognize(canvas);
+        var r=await worker.recognize(img.canvas);
         if(my!==job)return;
-        results.push((r.data.text||'').trim());
+        if(img.celular)chats.push(conversa(r.data.lines||[],img.canvas.width));
+        else results.push((r.data.text||'').trim());
       }
       out.style.display='block';
+      if(chats.length)results.unshift(montar(chats));
       txt.value=results.filter(Boolean).join('\n\n')||'[Nenhum texto encontrado]';
       out.scrollIntoView({behavior:'smooth',block:'nearest'});
       progress(1);setStatus('Pronto!');
